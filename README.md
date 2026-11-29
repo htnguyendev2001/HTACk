@@ -54,7 +54,7 @@ Kiến trúc chi tiết: [Shared Firebase Project Architecture](docs/architectur
 ./gradlew :app:test
 ```
 
-Gradle wrapper hiện dùng 7.4, AGP 7.3.1, JDK 17, compileSdk 32, minSdk 21 và targetSdk 32. Giữ applicationId `com.htanh.appck`; namespace/source package hiện là `com.example.bmi`.
+Gradle wrapper hiện dùng 8.0.2, AGP 8.1.4, JDK 17, compileSdk 34, minSdk 21 và targetSdk 32. `targetSdk` được giữ ở 32 để không thay đổi runtime behavior ngoài phạm vi Firebase Auth. Giữ applicationId `com.htanh.appck`; namespace/source package hiện là `com.example.bmi`.
 
 ## Thiết lập Firebase bắt buộc
 
