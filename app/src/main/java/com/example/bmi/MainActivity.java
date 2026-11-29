@@ -108,6 +108,15 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void verifyTeacher(FirebaseUser user) {
+        if (!user.isEmailVerified()) {
+            user.sendEmailVerification().addOnCompleteListener(task -> {
+                auth.signOut();
+                showLogin(task.isSuccessful()
+                        ? "Vui lòng xác minh email qua liên kết vừa gửi, sau đó đăng nhập lại."
+                        : "Email chưa được xác minh. Hãy liên hệ quản trị viên để được hỗ trợ.");
+            });
+            return;
+        }
         root.removeAllViews();
         addText(root, "Đang kiểm tra quyền giáo viên...", 16, false);
         firestore.collection("HTVAData")
