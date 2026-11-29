@@ -27,6 +27,7 @@ There is no separate backend project and no Cloud Functions. Both Android applic
 - After sign-in, the app loads `HTVAData/_SYSTEM/TEACHERS/{uid}` and requires `role=TEACHER` and `status=ACTIVE`.
 - Password reset uses Firebase Auth email flow.
 - A disabled or unregistered user is signed out and cannot open the inbox.
+- Firestore disk persistence is disabled in App Ck so teacher submission data is not retained in the local offline cache after access is revoked; the teacher inbox requires network access.
 
 ## Firestore data
 
