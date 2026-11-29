@@ -96,3 +96,7 @@ The old Apps Script/Realtime Database records and the current Firestore records 
 - HTAVk: Firebase Auth dependency, anonymous UID acquisition for writes, `owner_uid` on new records, and owner/teacher Firestore rules.
 - HTACk: Firebase project configuration, Firebase Auth/Firestore dependencies, teacher Email/Password sign-in, Teacher Registry check, submitted-attempt inbox and essay grading.
 - Still required: Firebase Emulator rules tests, App Check on HTACk, student cloud history/detail UI, integration test on the shared Firebase project, and production console setup.
+
+## Trust limitations
+
+The question prompt snapshot, question score map and automatic MCQ score originate from the student app's Google Sheets cache and client calculation. They are displayed to help the teacher review a submission, but Firestore cannot prove these values came from an untampered client. Rules protect student-to-student data isolation and teacher-only grading writes; they do not provide anti-cheat guarantees. Do not treat client-calculated MCQ scores as authoritative for high-stakes exams without a trusted grading source.
