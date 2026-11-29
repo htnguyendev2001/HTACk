@@ -261,10 +261,13 @@ public class MainActivity extends AppCompatActivity {
         grading.put("status", "GRADED");
         grading.put("graded_by", teacher.getUid());
         grading.put("graded_at", FieldValue.serverTimestamp());
-        grading.put("teacher_feedback", feedbackInput.getText().toString().trim());
+        grading.put("teacher_feedback", feedbackInput.getText().toString().trim().substring(0, Math.min(4000, feedbackInput.getText().toString().trim().length())));
         grading.put("updated_at", FieldValue.serverTimestamp());
 
         Map<String, Object> history = new HashMap<>();
+        history.put("submission_id", essay.getId());
+        history.put("attempt_id", essay.getString("attempt_id"));
+        history.put("owner_uid", essay.getString("owner_uid"));
         history.put("awarded_score", score);
         history.put("maximum_score", maximum);
         history.put("graded_by", teacher.getUid());
