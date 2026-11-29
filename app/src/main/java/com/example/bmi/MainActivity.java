@@ -272,7 +272,7 @@ public class MainActivity extends AppCompatActivity {
         history.put("maximum_score", maximum);
         history.put("graded_by", teacher.getUid());
         history.put("graded_at", FieldValue.serverTimestamp());
-        history.put("teacher_feedback", feedbackInput.getText().toString().trim());
+        history.put("teacher_feedback", feedbackInput.getText().toString().trim().substring(0, Math.min(4000, feedbackInput.getText().toString().trim().length())));
 
         gradeButton.setEnabled(false);
         WriteBatch batch = firestore.batch();
