@@ -91,7 +91,7 @@ To revoke access, set registry status to `DISABLED` and disable the Firebase Aut
 
 ## Legacy data
 
-The old Apps Script/Realtime Database records and the current Firestore records are separate data stores. No automatic migration is performed. Legacy data remains untouched. A safe migration requires an independent way to establish the student's ownership; device ID alone is not sufficient.
+The old Apps Script/Realtime Database records and current Firestore records are separate data stores. No automatic migration is performed. Legacy Firestore documents without `owner_uid` remain unreadable to students but can be reviewed and essay-graded by active teachers. A safe student ownership migration requires independent proof; device ID alone is not sufficient.
 
 ## Android build compatibility\n\nFirebase Auth pulls AndroidX Credentials, which requires compileSdk 34. HTVA Ck therefore uses AGP 8.1.4, Gradle 8.0.2 and compileSdk 34. targetSdk remains 32 to avoid unrelated runtime behavior changes.\n\n## Current implementation scope
 - HTAVk: Firebase Auth dependency, anonymous UID acquisition for writes, `owner_uid` on new records, and owner/teacher Firestore rules.
