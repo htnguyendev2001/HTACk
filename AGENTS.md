@@ -23,7 +23,7 @@
 ## 3. Android engineering baseline
 
 - Native Android Java, XML layouts, Gradle Groovy DSL.
-- AGP 7.3.1, Gradle 7.4, compileSdk 32, minSdk 21, targetSdk 32.
+- AGP 8.1.4, Gradle 8.0.2, compileSdk 34, minSdk 21, targetSdk 32. Keep targetSdk unchanged unless separately approved.
 - Java 8 compatibility.
 - Do not migrate to Kotlin/Compose or upgrade build tooling opportunistically.
 - Do not blindly replace `com.example.bmi`; inspect namespace, manifest package, applicationId, Java paths and generated R/BuildConfig references separately.
