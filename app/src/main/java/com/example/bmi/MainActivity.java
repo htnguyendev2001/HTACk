@@ -247,7 +247,7 @@ public class MainActivity extends AppCompatActivity {
             result.setText("Vui lòng nhập điểm hợp lệ.");
             return;
         }
-        if (score < 0 || score > maximum) {
+        if (!Double.isFinite(score) || !Double.isFinite(maximum) || score < 0 || score > maximum) {
             result.setText("Điểm phải nằm trong khoảng 0 đến " + maximum + ".");
             return;
         }
