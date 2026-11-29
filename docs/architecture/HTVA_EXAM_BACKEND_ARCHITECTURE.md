@@ -1,3 +1,5 @@
+> **SUPERSEDED (2026-11-29):** This document describes the former Apps Script + Firebase Realtime Database design. The PO has approved direct Cloud Firestore access from both Android apps, Firebase Anonymous Authentication for HTVA Vk, and Firebase Email/Password + Teacher Registry for HTVA Ck. Follow [FIREBASE_SHARED_PROJECT_ARCHITECTURE.md](FIREBASE_SHARED_PROJECT_ARCHITECTURE.md) for the active architecture. This legacy document is retained only for migration/reference; do not implement new runtime behavior from it.
+
 # HTVA Ck — Shared Exam, Submission & Grading Architecture
 
 Status: anonymous shared-data implementation baseline.
