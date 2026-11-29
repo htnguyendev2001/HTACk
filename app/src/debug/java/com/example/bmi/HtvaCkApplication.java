@@ -15,10 +15,10 @@ public final class HtvaCkApplication extends Application {
         super.onCreate();
         FirebaseApp app = FirebaseApp.initializeApp(this);
         if (app != null) {
-            FirebaseFirestore.getInstance(app).setFirestoreSettings(
-                    new FirebaseFirestoreSettings.Builder().setPersistenceEnabled(false).build());
             FirebaseAppCheck.getInstance(app)
                     .installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance());
+            FirebaseFirestore.getInstance(app).setFirestoreSettings(
+                    new FirebaseFirestoreSettings.Builder().setPersistenceEnabled(false).build());
         }
     }
 }
