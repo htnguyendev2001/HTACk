@@ -174,6 +174,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void renderAttempt(QueryDocumentSnapshot attempt) {
         String studentUid = attempt.getReference().getParent().getParent().getId();
+        String ownerUid = attempt.getString("owner_uid");
         String deviceId = attempt.getString("device_id");
         String attemptId = attempt.getId();
         LinearLayout card = new LinearLayout(this);
@@ -185,7 +186,7 @@ public class MainActivity extends AppCompatActivity {
         root.addView(card, cardParams);
 
         addText(card, attempt.getString("exam_name") == null ? attempt.getString("exam_id") : attempt.getString("exam_name"), 18, true);
-        addText(card, "UID học sinh: " + studentUid, 12, false);
+        addText(card, "UID học sinh: " + (ownerUid == null ? "Chưa xác định (dữ liệu cũ)" : ownerUid), 12, false);
         addText(card, "Thiết bị: " + (deviceId == null ? "—" : deviceId), 12, false);
         addText(card, "Mã lượt: " + attemptId, 12, false);
         addText(card, "Trạng thái: " + attempt.getString("grading_status"), 13, false);
