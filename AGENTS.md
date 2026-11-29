@@ -9,7 +9,7 @@
 - HTVA Vk uses Firebase Anonymous Authentication; HTVA Ck uses Firebase Authentication Email/Password for teachers.
 - Teacher authorization is enforced by `HTVAData/_SYSTEM/TEACHERS/{firebaseUid}` plus Firestore Security Rules.
 - No separate backend project or Cloud Functions are introduced. The previous Apps Script/Realtime Database integration is legacy and must not be used by the new runtime.
-- Read README.md and docs/architecture/HTVA_EXAM_BACKEND_ARCHITECTURE.md before backend or security work.
+- Read README.md and docs/architecture/FIREBASE_SHARED_PROJECT_ARCHITECTURE.md before Firebase or security work.
 
 ## 2. Mandatory workflow
 
@@ -23,7 +23,7 @@
 ## 3. Android engineering baseline
 
 - Native Android Java, XML layouts, Gradle Groovy DSL.
-- AGP 7.2.2, Gradle 7.3.3, compileSdk 32, minSdk 21, targetSdk 32.
+- AGP 7.3.1, Gradle 7.4, compileSdk 32, minSdk 21, targetSdk 32.
 - Java 8 compatibility.
 - Do not migrate to Kotlin/Compose or upgrade build tooling opportunistically.
 - Do not blindly replace `com.example.bmi`; inspect namespace, manifest package, applicationId, Java paths and generated R/BuildConfig references separately.
@@ -47,16 +47,14 @@
 - Manual grading is the current baseline; do not claim automatic grading.
 - Offline durable queue, attachments, account recovery, exam authoring UI, advanced proctoring and production operations are not implemented unless verified in source.
 
-## 6. Apps Script and Firebase
+## 6. Firebase data and legacy Apps Script
 
-- Keep Apps Script source under `backend/apps-script/`.
-- Keep Firebase data below the `htva/` root.
-- Store `FIREBASE_DATABASE_URL`, `FIREBASE_SERVICE_ACCOUNT_EMAIL`, `FIREBASE_SERVICE_ACCOUNT_PRIVATE_KEY` and `HTVA_PASSWORD_PEPPER` only in Apps Script Script Properties.
-- Apps Script creates short-lived Firebase OAuth2 tokens from a service-account JWT; grant the service account the required Firebase Realtime Database IAM role. Never use public database rules as a workaround.
-- Keep user roles server-controlled. Account provisioning is an operator-only editor action.
-- Use deterministic attempt IDs for retry idempotency and enforce configured `maxAttempts`.
-- Apps Script quotas and CacheService eviction are known operational limits; disclose them.
-
+- New application data is stored in Cloud Firestore below `HTVAData/`.
+- Student-owned documents include `owner_uid` from the current Firebase Auth session and retain `device_id` only for compatibility/diagnostics.
+- Teacher registry path: `HTVAData/_SYSTEM/TEACHERS/{firebaseUid}` with `role=TEACHER` and `status=ACTIVE`.
+- The old `backend/apps-script/` and Realtime Database implementation are retained as legacy reference only; do not route new app traffic through them.
+- Do not delete or migrate legacy Realtime Database data without a separately approved migration plan.
+- Legacy records without `owner_uid` must never be automatically claimed using a device ID.
 ## 7. Git discipline
 
 - Work on a dedicated feature branch.
