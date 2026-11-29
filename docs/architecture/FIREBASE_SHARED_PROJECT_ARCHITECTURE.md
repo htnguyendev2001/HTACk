@@ -31,11 +31,11 @@ There is no separate backend project and no Cloud Functions. Both Android applic
 
 ## Firestore data
 
-The current student path layout is preserved to avoid a destructive migration:
+New student records are stored under the authenticated anonymous UID. Device ID is retained as metadata only. Previously created Device ID-keyed documents remain untouched; records with a trusted matching `owner_uid` remain discoverable by the student's owner-filtered history query, while records without `owner_uid` remain teacher-readable only.
 
 ```
 HTVAData/
-  {deviceId}/
+  {anonymousUid}/
     LEARNING_ATTEMPTS/{attemptId}
       owner_uid
       device_id
