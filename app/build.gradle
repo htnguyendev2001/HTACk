@@ -3,7 +3,6 @@ plugins {
     id 'com.google.gms.google-services'
 }
 
-def htvaApiBaseUrl = "https://script.google.com/macros/s/AKfycbxxsk6Z4Jzmt9QCwlfEoGpKRY8QjJ7FZxhc_SIOZMbTtueO-YBxIyQgYwSKSuWw0X4/exec"
 
 android {
     namespace 'com.example.bmi'
@@ -15,7 +14,6 @@ android {
         versionCode 1
         versionName "1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField "String", "HTVA_API_BASE_URL", "\"https://script.google.com/macros/s/AKfycbxxsk6Z4Jzmt9QCwlfEoGpKRY8QjJ7FZxhc_SIOZMbTtueO-YBxIyQgYwSKSuWw0X4/exec\""
     }
     buildTypes {
         release {
