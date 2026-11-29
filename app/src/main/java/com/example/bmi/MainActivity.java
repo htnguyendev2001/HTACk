@@ -230,6 +230,7 @@ public class MainActivity extends AppCompatActivity {
         EditText score = addInput(card, "Điểm tối đa " + safeNumber(essay.get("maximum_score")), false);
         score.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         EditText feedback = addInput(card, "Nhận xét của giáo viên", false);
+        feedback.setSingleLine(false);
         feedback.setMinLines(2);
         Button grade = addButton(card, "Lưu điểm và nhận xét");
         TextView result = addText(card, "", 13, false);
