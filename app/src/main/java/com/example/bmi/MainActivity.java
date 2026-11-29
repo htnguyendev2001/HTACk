@@ -1,475 +1,313 @@
 package com.example.bmi;
 
-import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
 import android.os.Bundle;
 import android.text.InputType;
-import android.text.Editable;
-import android.text.TextWatcher;
 import android.view.View;
-import android.content.SharedPreferences;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.RadioButton;
-import android.widget.RadioGroup;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import com.example.bmi.data.HtvaApiClient;
-
-import org.json.JSONArray;
-import org.json.JSONException;
-import org.json.JSONObject;
+import com.google.android.gms.tasks.Task;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.firestore.DocumentReference;
+import com.google.firebase.firestore.DocumentSnapshot;
+import com.google.firebase.firestore.FieldValue;
+import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.QueryDocumentSnapshot;
+import com.google.firebase.firestore.QuerySnapshot;
+import com.google.firebase.firestore.WriteBatch;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Iterator;
-import java.text.SimpleDateFormat;
-import java.util.Date;
-import java.util.Locale;
-import java.util.UUID;
 
 public class MainActivity extends AppCompatActivity {
     private LinearLayout root;
-    private HtvaApiClient api;
-    private String deviceId;
-    private String teacherAccessCode = "";
+    private FirebaseAuth auth;
+    private FirebaseFirestore firestore;
+    private boolean inboxLoading = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
         root = findViewById(R.id.contentRoot);
+        auth = FirebaseAuth.getInstance();
+        firestore = FirebaseFirestore.getInstance();
 
-        deviceId = getSharedPreferences("htva_device", MODE_PRIVATE)
-                .getString("device_id", "");
-        if (deviceId.isEmpty()) {
-            deviceId = UUID.randomUUID().toString().replace("-", "");
-            getSharedPreferences("htva_device", MODE_PRIVATE)
-                    .edit().putString("device_id", deviceId).apply();
+        FirebaseUser current = auth.getCurrentUser();
+        if (current == null) {
+            showLogin("");
+        } else {
+            verifyTeacher(current);
         }
-
-        api = new HtvaApiClient(BuildConfig.HTVA_API_BASE_URL, deviceId);
-        showHome();
     }
 
-    private void showHome() {
+    private void showLogin(String message) {
         root.removeAllViews();
-        addText("HTVA Ck", 28, true);
-        addText("Không cần tài khoản. Đề kiểm tra và bài nộp được đồng bộ giữa các thiết bị.", 15, false);
-        addButton("Bài kiểm tra / Học sinh").setOnClickListener(v -> loadStudentHome());
-        addButton("Khu vực giáo viên").setOnClickListener(v -> promptTeacherAccessCode());
+        addText(root, "HTVA Ck – Giáo viên", 26, true);
+        addText(root, "Đăng nhập bằng tài khoản giáo viên được quản trị viên cấp.", 15, false);
+        if (message != null && !message.isEmpty()) addText(root, message, 14, false);
+
+        EditText email = addInput(root, "Email giáo viên", false);
+        email.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        EditText password = addInput(root, "Mật khẩu", true);
+        Button signIn = addButton(root, "Đăng nhập");
+        Button reset = addButton(root, "Quên mật khẩu");
+        TextView status = addText(root, "", 14, false);
+
+        signIn.setOnClickListener(v -> {
+            String emailValue = email.getText().toString().trim();
+            String passwordValue = password.getText().toString();
+            if (emailValue.isEmpty() || passwordValue.isEmpty()) {
+                status.setText("Vui lòng nhập email và mật khẩu.");
+                return;
+            }
+            signIn.setEnabled(false);
+            status.setText("Đang xác thực tài khoản...");
+            auth.signInWithEmailAndPassword(emailValue, passwordValue)
+                    .addOnSuccessListener(result -> {
+                        FirebaseUser user = result.getUser();
+                        if (user == null) {
+                            signIn.setEnabled(true);
+                            status.setText("Firebase không trả về thông tin tài khoản.");
+                            return;
+                        }
+                        verifyTeacher(user);
+                    })
+                    .addOnFailureListener(error -> {
+                        signIn.setEnabled(true);
+                        status.setText("Đăng nhập thất bại. Vui lòng kiểm tra email và mật khẩu.");
+                    });
+        });
+
+        reset.setOnClickListener(v -> {
+            String emailValue = email.getText().toString().trim();
+            if (emailValue.isEmpty()) {
+                status.setText("Nhập email để nhận liên kết đặt lại mật khẩu.");
+                return;
+            }
+            auth.sendPasswordResetEmail(emailValue)
+                    .addOnSuccessListener(unused -> status.setText("Đã gửi email đặt lại mật khẩu nếu tài khoản tồn tại."))
+                    .addOnFailureListener(error -> status.setText("Chưa thể gửi email đặt lại mật khẩu. Vui lòng thử lại."));
+        });
     }
 
-    private void promptTeacherAccessCode() {
-        EditText input = new EditText(this);
-        input.setSingleLine(true);
-        input.setHint("Mã truy cập giáo viên");
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-
-        new AlertDialog.Builder(this)
-                .setTitle("Mở khu vực giáo viên")
-                .setMessage("Nhập mã do quản trị viên cung cấp. Không cần tài khoản đăng nhập.")
-                .setView(input)
-                .setNegativeButton("Hủy", (dialog, which) -> { })
-                .setPositiveButton("Tiếp tục", (dialog, which) -> {
-                    String code = input.getText().toString();
-                    if (code.length() < 8) {
-                        Toast.makeText(this, "Mã truy cập không hợp lệ.", Toast.LENGTH_LONG).show();
+    private void verifyTeacher(FirebaseUser user) {
+        root.removeAllViews();
+        addText(root, "Đang kiểm tra quyền giáo viên...", 16, false);
+        firestore.collection("HTVAData")
+                .document("_SYSTEM")
+                .collection("TEACHERS")
+                .document(user.getUid())
+                .get()
+                .addOnSuccessListener(snapshot -> {
+                    boolean active = snapshot.exists()
+                            && "TEACHER".equals(snapshot.getString("role"))
+                            && "ACTIVE".equals(snapshot.getString("status"));
+                    if (!active) {
+                        auth.signOut();
+                        showLogin("Tài khoản chưa được cấp quyền giáo viên hoặc đã bị vô hiệu hóa.");
                         return;
                     }
-                    teacherAccessCode = code;
-                    loadTeacherInbox();
+                    loadInbox();
                 })
-                .show();
-    }
-
-    private JSONObject teacherPayload() {
-        JSONObject payload = new JSONObject();
-        try {
-            payload.put("accessCode", teacherAccessCode);
-        } catch (JSONException ignored) { }
-        return payload;
-    }
-
-    private void loadStudentHome() {
-        root.removeAllViews();
-        addText("Bài kiểm tra", 23, true);
-        addButton("Làm mới danh sách").setOnClickListener(v -> loadStudentHome());
-        addButton("Lịch sử nộp bài").setOnClickListener(v -> loadStudentHistory());
-        TextView examStatus = addText("Đang tải danh sách...", 14, false);
-
-        api.request("listExams", new JSONObject(), new HtvaApiClient.Callback() {
-            @Override
-            public void onSuccess(JSONObject data) {
-                examStatus.setText("");
-                JSONArray exams = data.optJSONArray("items");
-                if (exams == null || exams.length() == 0) {
-                    addText("Hiện chưa có bài kiểm tra được mở.", 14, false);
-                } else {
-                    for (int i = 0; i < exams.length(); i++) {
-                        JSONObject exam = exams.optJSONObject(i);
-                        if (exam == null) continue;
-                        addText(exam.optString("title", "Bài kiểm tra"), 17, true);
-                        addText(exam.optString("description", ""), 14, false);
-                        addButton("Làm bài").setOnClickListener(v -> showExam(exam));
-                        addDivider();
-                    }
-                }
-            }
-
-            @Override
-            public void onError(String code, String message) {
-                examStatus.setText(message);
-            }
-        });
-
-        addButton("Trang chủ").setOnClickListener(v -> showHome());
-    }
-
-    private void loadStudentHistory() {
-        root.removeAllViews();
-        addText("Lịch sử nộp bài", 23, true);
-        addText("Lịch sử được lưu trên máy chủ và gắn với thiết bị này.", 14, false);
-        addButton("Làm mới lịch sử").setOnClickListener(v -> loadStudentHistory());
-        TextView historyStatus = addText("Đang tải lịch sử...", 14, false);
-
-        api.request("myHistory", new JSONObject(), new HtvaApiClient.Callback() {
-            @Override
-            public void onSuccess(JSONObject data) {
-                historyStatus.setText("");
-                JSONArray items = data.optJSONArray("items");
-                if (items == null || items.length() == 0) {
-                    addText("Thiết bị này chưa có bài nộp nào.", 15, false);
-                    return;
-                }
-                SimpleDateFormat dateFormat = new SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault());
-                for (int i = 0; i < items.length(); i++) {
-                    JSONObject item = items.optJSONObject(i);
-                    if (item == null) continue;
-                    String state = "graded".equals(item.optString("status")) ? "Đã chấm" : "Đang chờ chấm";
-                    long submittedAt = item.optLong("submittedAt", 0L);
-                    String date = submittedAt > 0 ? dateFormat.format(new Date(submittedAt)) : "Không rõ thời gian";
-                    addText(item.optString("examTitle", item.optString("examId")), 17, true);
-                    addText("Thời gian nộp: " + date, 13, false);
-                    addText("Trạng thái: " + state, 14, false);
-                    if (!item.isNull("score")) addText("Điểm: " + item.optString("score"), 15, true);
-                    if (!item.optString("feedback", "").isEmpty()) {
-                        addText("Nhận xét: " + item.optString("feedback"), 14, false);
-                    }
-                    addDivider();
-                }
-            }
-
-            @Override
-            public void onError(String code, String message) {
-                historyStatus.setText("Không tải được lịch sử: " + message);
-            }
-        });
-        addButton("Quay lại danh sách bài kiểm tra").setOnClickListener(v -> loadStudentHome());
-    }
-
-    private void showExam(JSONObject exam) {
-        root.removeAllViews();
-        String examId = exam.optString("examId", "");
-        addText(exam.optString("title", "Bài kiểm tra"), 22, true);
-        addText(exam.optString("description", ""), 14, false);
-        JSONArray questions = exam.optJSONArray("questions");
-        Map<String, View> answerViews = new HashMap<>();
-
-        if (questions == null || questions.length() == 0) {
-            addText("Bài kiểm tra chưa có câu hỏi.", 14, false);
-            addButton("Quay lại").setOnClickListener(v -> loadStudentHome());
-            return;
-        }
-
-        SharedPreferences draftPrefs = getSharedPreferences("htva_exam_drafts", MODE_PRIVATE);
-        String draftKey = "draft_" + examId;
-        JSONObject savedDraft;
-        try {
-            savedDraft = new JSONObject(draftPrefs.getString(draftKey, "{}"));
-        } catch (JSONException e) {
-            savedDraft = new JSONObject();
-        }
-        String existingAttemptId = savedDraft.optString("attemptId", "");
-        final String attemptId = existingAttemptId.isEmpty()
-                ? UUID.randomUUID().toString().replace("-", "") : existingAttemptId;
-        JSONObject savedAnswers = savedDraft.optJSONObject("answers");
-
-        for (int i = 0; i < questions.length(); i++) {
-            JSONObject question = questions.optJSONObject(i);
-            if (question == null) continue;
-            String questionId = question.optString("questionId", "q" + i);
-            addText((i + 1) + ". " + question.optString("prompt", ""), 16, true);
-            JSONArray options = question.optJSONArray("options");
-            if (options != null && options.length() > 0) {
-                RadioGroup group = new RadioGroup(this);
-                group.setOrientation(LinearLayout.VERTICAL);
-                for (int j = 0; j < options.length(); j++) {
-                    Object option = options.opt(j);
-                    String label = option instanceof JSONObject
-                            ? ((JSONObject) option).optString("label", ((JSONObject) option).optString("value"))
-                            : String.valueOf(option);
-                    String value = option instanceof JSONObject
-                            ? ((JSONObject) option).optString("value", label) : label;
-                    RadioButton radio = new RadioButton(this);
-                    radio.setId(View.generateViewId());
-                    radio.setText(label);
-                    radio.setTag(value);
-                    group.addView(radio);
-                    if (savedAnswers != null && value.equals(savedAnswers.optString(questionId))) {
-                        group.check(radio.getId());
-                    }
-                }
-                root.addView(group);
-                answerViews.put(questionId, group);
-                group.setOnCheckedChangeListener((radioGroup, checkedId) ->
-                        saveExamDraft(draftPrefs, draftKey, attemptId, answerViews));
-            } else {
-                EditText input = addInput("Nhập câu trả lời", false, false);
-                if (savedAnswers != null) input.setText(savedAnswers.optString(questionId, ""));
-                answerViews.put(questionId, input);
-                input.addTextChangedListener(new TextWatcher() {
-                    @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) { }
-                    @Override public void onTextChanged(CharSequence value, int start, int before, int count) {
-                        saveExamDraft(draftPrefs, draftKey, attemptId, answerViews);
-                    }
-                    @Override public void afterTextChanged(Editable value) { }
+                .addOnFailureListener(error -> {
+                    auth.signOut();
+                    showLogin("Không thể xác minh quyền giáo viên. Hãy kiểm tra kết nối và cấu hình Firestore.");
                 });
-            }
-        }
-
-        saveExamDraft(draftPrefs, draftKey, attemptId, answerViews);
-        Button submit = addButton("Nộp bài");
-        TextView status = addText("", 14, false);
-        final String stableAttemptId = attemptId;
-
-        submit.setOnClickListener(v -> {
-            JSONObject answers = collectAnswers(answerViews);
-            if (answers == null) {
-                status.setText("Không thể đọc câu trả lời. Vui lòng kiểm tra lại.");
-                return;
-            }
-            Iterator<String> questionIds = answers.keys();
-            while (questionIds.hasNext()) {
-                String questionId = questionIds.next();
-                if (answers.optString(questionId).trim().isEmpty()) {
-                    status.setText("Vui lòng trả lời tất cả câu hỏi trước khi nộp bài.");
-                    return;
-                }
-            }
-
-            JSONObject payload = new JSONObject();
-            try {
-                payload.put("examId", examId);
-                payload.put("attemptId", stableAttemptId);
-                payload.put("answers", answers);
-            } catch (JSONException e) {
-                status.setText("Dữ liệu bài làm không hợp lệ.");
-                return;
-            }
-            saveExamDraft(draftPrefs, draftKey, stableAttemptId, answerViews);
-            submit.setEnabled(false);
-            status.setText("Đang gửi bài...");
-            api.request("submitAttempt", payload, new HtvaApiClient.Callback() {
-                @Override
-                public void onSuccess(JSONObject data) {
-                    draftPrefs.edit().remove(draftKey).apply();
-                    Toast.makeText(MainActivity.this, "Nộp bài thành công.", Toast.LENGTH_LONG).show();
-                    loadStudentHistory();
-                }
-
-                @Override
-                public void onError(String code, String message) {
-                    submit.setEnabled(true);
-                    status.setText(message + " Bài làm đã được giữ trên thiết bị; bạn có thể thử nộp lại.");
-                }
-            });
-        });
-
-        addButton("Lưu nháp và quay lại").setOnClickListener(v -> {
-            saveExamDraft(draftPrefs, draftKey, stableAttemptId, answerViews);
-            loadStudentHome();
-        });
     }
 
-    private JSONObject collectAnswers(Map<String, View> answerViews) {
-        JSONObject answers = new JSONObject();
-        try {
-            for (Map.Entry<String, View> entry : answerViews.entrySet()) {
-                View view = entry.getValue();
-                String answer = "";
-                if (view instanceof EditText) {
-                    answer = ((EditText) view).getText().toString();
-                } else if (view instanceof RadioGroup) {
-                    RadioGroup group = (RadioGroup) view;
-                    int checkedId = group.getCheckedRadioButtonId();
-                    RadioButton selected = checkedId == -1 ? null : group.findViewById(checkedId);
-                    if (selected != null) answer = String.valueOf(selected.getTag());
-                }
-                answers.put(entry.getKey(), answer);
-            }
-            return answers;
-        } catch (JSONException e) {
-            return null;
-        }
-    }
-
-    private void saveExamDraft(SharedPreferences preferences, String key, String attemptId,
-                               Map<String, View> answerViews) {
-        JSONObject draft = new JSONObject();
-        JSONObject answers = collectAnswers(answerViews);
-        try {
-            draft.put("attemptId", attemptId);
-            draft.put("answers", answers == null ? new JSONObject() : answers);
-            preferences.edit().putString(key, draft.toString()).apply();
-        } catch (JSONException ignored) { }
-    }
-
-    private void loadTeacherInbox() {
+    private void loadInbox() {
+        if (inboxLoading) return;
+        inboxLoading = true;
         root.removeAllViews();
-        addText("Khu vực giáo viên", 22, true);
-        addText("Danh sách bài đã nộp trên tất cả thiết bị", 15, false);
-        addButton("Làm mới danh sách").setOnClickListener(v -> loadTeacherInbox());
-        TextView status = addText("Đang tải bài nộp...", 14, false);
-
-        api.request("teacherSubmissions", teacherPayload(), new HtvaApiClient.Callback() {
-            @Override
-            public void onSuccess(JSONObject data) {
-                status.setText("");
-                JSONArray items = data.optJSONArray("items");
-                if (items == null || items.length() == 0) {
-                    addText("Chưa có bài cần chấm.", 14, false);
-                } else {
-                    for (int i = 0; i < items.length(); i++) {
-                        JSONObject item = items.optJSONObject(i);
-                        if (item != null) addSubmissionCard(item);
-                    }
-                }
-            }
-
-            @Override
-            public void onError(String code, String message) {
-                status.setText(message);
-                if ("TEACHER_ACCESS_DENIED".equals(code) || "TEACHER_NOT_CONFIGURED".equals(code)) {
-                    teacherAccessCode = "";
-                    addButton("Nhập lại mã giáo viên").setOnClickListener(v -> promptTeacherAccessCode());
-                }
-            }
+        addText(root, "Bài nộp của học sinh", 24, true);
+        addText(root, "Danh sách các lượt làm bài đã nộp trên toàn hệ thống.", 14, false);
+        Button refresh = addButton(root, "Làm mới");
+        refresh.setOnClickListener(v -> loadInbox());
+        Button signOut = addButton(root, "Đăng xuất");
+        signOut.setOnClickListener(v -> {
+            auth.signOut();
+            showLogin("");
         });
+        TextView status = addText(root, "Đang tải bài nộp...", 14, false);
 
-        addButton("Trang chủ").setOnClickListener(v -> showHome());
+        firestore.collectionGroup("LEARNING_ATTEMPTS")
+                .whereEqualTo("status", "SUBMITTED")
+                .get()
+                .addOnSuccessListener(snapshot -> {
+                    inboxLoading = false;
+                    status.setText(snapshot.isEmpty() ? "Chưa có bài nộp nào." : "Đã tải " + snapshot.size() + " lượt làm bài.");
+                    for (QueryDocumentSnapshot attempt : snapshot) {
+                        renderAttempt(attempt);
+                    }
+                })
+                .addOnFailureListener(error -> {
+                    inboxLoading = false;
+                    status.setText("Không tải được bài nộp. Kiểm tra quyền Firestore và chỉ mục truy vấn.");
+                });
     }
 
-    private void addSubmissionCard(JSONObject item) {
-        addText(item.optString("studentName", "Thiết bị") + " • " +
-                item.optString("examTitle", item.optString("examId")), 17, true);
-        addText("Mã lượt: " + item.optString("attemptId"), 12, false);
+    private void renderAttempt(QueryDocumentSnapshot attempt) {
+        String deviceId = attempt.getReference().getParent().getParent().getId();
+        String attemptId = attempt.getId();
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(12, 12, 12, 12);
+        card.setBackgroundColor(0xFFF1F5F9);
+        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(-1, -2);
+        cardParams.topMargin = 12;
+        root.addView(card, cardParams);
 
-        JSONObject answers = item.optJSONObject("answers");
-        JSONArray questions = item.optJSONArray("questions");
-        if (questions != null && answers != null) {
-            for (int i = 0; i < questions.length(); i++) {
-                JSONObject question = questions.optJSONObject(i);
-                if (question == null) continue;
-                String questionId = question.optString("questionId", "");
-                addText("Câu hỏi: " + question.optString("prompt", ""), 14, true);
-                addText("Trả lời: " + answers.optString(questionId, "(chưa trả lời)"), 14, false);
-            }
+        addText(card, attempt.getString("exam_name") == null ? attempt.getString("exam_id") : attempt.getString("exam_name"), 18, true);
+        addText(card, "Thiết bị: " + deviceId, 12, false);
+        addText(card, "Mã lượt: " + attemptId, 12, false);
+        addText(card, "Trạng thái: " + attempt.getString("grading_status"), 13, false);
+        addText(card, "Điểm trắc nghiệm: " + safeNumber(attempt.get("earned_automatic_score"))
+                + " / " + safeNumber(attempt.get("maximum_score")), 14, true);
+
+        TextView answerStatus = addText(card, "Đang tải câu trả lời...", 13, false);
+        attempt.getReference().collection("ANSWERS").get()
+                .addOnSuccessListener(answers -> {
+                    answerStatus.setText(answers.isEmpty() ? "Không tìm thấy câu trả lời." : "Câu trả lời (" + answers.size() + ")");
+                    for (DocumentSnapshot answer : answers.getDocuments()) {
+                        String questionId = answer.getString("question_id");
+                        String type = answer.getString("question_type");
+                        String text = "ESSAY".equals(type) ? answer.getString("essay_text") : answer.getString("selected_option_id");
+                        addText(card, "Câu " + questionId + " • " + type + ": " + (text == null ? "" : text), 14, false);
+                    }
+                })
+                .addOnFailureListener(error -> answerStatus.setText("Không tải được câu trả lời."));
+
+        firestore.collection("HTVAData").document(deviceId)
+                .collection("ESSAY_SUBMISSIONS")
+                .whereEqualTo("attempt_id", attemptId)
+                .get()
+                .addOnSuccessListener(essays -> {
+                    for (DocumentSnapshot essay : essays.getDocuments()) {
+                        renderEssayGrading(card, essay);
+                    }
+                })
+                .addOnFailureListener(error -> addText(card, "Không tải được phần tự luận.", 13, false));
+    }
+
+    private void renderEssayGrading(LinearLayout card, DocumentSnapshot essay) {
+        addText(card, "Bài tự luận • " + essay.getString("question_id"), 15, true);
+        addText(card, essay.getString("answer_text") == null ? "" : essay.getString("answer_text"), 14, false);
+        String state = essay.getString("status");
+        if ("GRADED".equals(state)) {
+            addText(card, "Đã chấm: " + safeNumber(essay.get("awarded_score"))
+                    + " / " + safeNumber(essay.get("maximum_score")), 14, true);
+            String feedback = essay.getString("teacher_feedback");
+            if (feedback != null && !feedback.isEmpty()) addText(card, "Nhận xét: " + feedback, 13, false);
+            return;
         }
-
-        if ("graded".equals(item.optString("status"))) {
-            addText("Đã chấm • Điểm: " + item.optString("score"), 14, true);
-            if (!item.optString("feedback", "").isEmpty()) {
-                addText("Nhận xét: " + item.optString("feedback"), 13, false);
-            }
-            addDivider();
+        if (!"PENDING_REVIEW".equals(state)) {
+            addText(card, "Trạng thái: " + state, 13, false);
             return;
         }
 
-        EditText score = addInput("Điểm (0 - 100)", false);
+        EditText score = addInput(card, "Điểm tối đa " + safeNumber(essay.get("maximum_score")), false);
         score.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        EditText feedback = addInput("Nhận xét của giáo viên", false, false);
-        Button grade = addButton("Lưu kết quả chấm");
-        TextView result = addText("", 13, false);
-
-        grade.setOnClickListener(v -> {
-            JSONObject payload = teacherPayload();
-            try {
-                payload.put("studentUid", item.optString("studentUid"));
-                payload.put("attemptId", item.optString("attemptId"));
-                payload.put("score", Double.parseDouble(score.getText().toString()));
-                payload.put("feedback", feedback.getText().toString());
-            } catch (Exception e) {
-                result.setText("Vui lòng nhập điểm hợp lệ.");
-                return;
-            }
-
-            grade.setEnabled(false);
-            api.request("gradeSubmission", payload, new HtvaApiClient.Callback() {
-                @Override
-                public void onSuccess(JSONObject data) {
-                    Toast.makeText(MainActivity.this, "Đã lưu kết quả chấm.", Toast.LENGTH_SHORT).show();
-                    loadTeacherInbox();
-                }
-
-                @Override
-                public void onError(String code, String message) {
-                    grade.setEnabled(true);
-                    result.setText(message);
-                    if ("TEACHER_ACCESS_DENIED".equals(code)) {
-                        teacherAccessCode = "";
-                        promptTeacherAccessCode();
-                    }
-                }
-            });
-        });
-        addDivider();
+        EditText feedback = addInput(card, "Nhận xét của giáo viên", false);
+        feedback.setMinLines(2);
+        Button grade = addButton(card, "Lưu điểm và nhận xét");
+        TextView result = addText(card, "", 13, false);
+        grade.setOnClickListener(v -> saveGrade(essay, score, feedback, grade, result));
     }
 
-    private TextView addText(String value, int size, boolean bold) {
+    private void saveGrade(DocumentSnapshot essay, EditText scoreInput, EditText feedbackInput,
+                           Button gradeButton, TextView result) {
+        final double score;
+        final double maximum;
+        try {
+            score = Double.parseDouble(scoreInput.getText().toString().trim());
+            maximum = ((Number) essay.get("maximum_score")).doubleValue();
+        } catch (Exception error) {
+            result.setText("Vui lòng nhập điểm hợp lệ.");
+            return;
+        }
+        if (score < 0 || score > maximum) {
+            result.setText("Điểm phải nằm trong khoảng 0 đến " + maximum + ".");
+            return;
+        }
+
+        FirebaseUser teacher = auth.getCurrentUser();
+        if (teacher == null) {
+            auth.signOut();
+            showLogin("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+            return;
+        }
+
+        DocumentReference submissionRef = essay.getReference();
+        DocumentReference historyRef = submissionRef.collection("GRADING_HISTORY").document();
+        Map<String, Object> grading = new HashMap<>();
+        grading.put("awarded_score", score);
+        grading.put("status", "GRADED");
+        grading.put("graded_by", teacher.getUid());
+        grading.put("graded_at", FieldValue.serverTimestamp());
+        grading.put("teacher_feedback", feedbackInput.getText().toString().trim());
+        grading.put("updated_at", FieldValue.serverTimestamp());
+
+        Map<String, Object> history = new HashMap<>();
+        history.put("awarded_score", score);
+        history.put("maximum_score", maximum);
+        history.put("graded_by", teacher.getUid());
+        history.put("graded_at", FieldValue.serverTimestamp());
+        history.put("teacher_feedback", feedbackInput.getText().toString().trim());
+
+        gradeButton.setEnabled(false);
+        WriteBatch batch = firestore.batch();
+        batch.update(submissionRef, grading);
+        batch.set(historyRef, history);
+        batch.commit()
+                .addOnSuccessListener(unused -> {
+                    result.setText("Đã lưu kết quả chấm.");
+                    loadInbox();
+                })
+                .addOnFailureListener(error -> {
+                    gradeButton.setEnabled(true);
+                    result.setText("Không lưu được điểm. Kiểm tra quyền giáo viên và thử lại.");
+                });
+    }
+
+    private String safeNumber(Object value) {
+        if (value instanceof Number) return String.format(java.util.Locale.getDefault(), "%.2f", ((Number) value).doubleValue());
+        return "0.00";
+    }
+
+    private TextView addText(LinearLayout parent, String value, int size, boolean bold) {
         TextView text = new TextView(this);
-        text.setText(value);
+        text.setText(value == null ? "" : value);
         text.setTextSize(size);
         if (bold) text.setTypeface(null, android.graphics.Typeface.BOLD);
-        text.setPadding(0, 10, 0, 8);
-        root.addView(text, new LinearLayout.LayoutParams(-1, -2));
+        text.setPadding(0, 8, 0, 6);
+        parent.addView(text, new LinearLayout.LayoutParams(-1, -2));
         return text;
     }
 
-    private EditText addInput(String hint, boolean password) {
-        return addInput(hint, password, true);
-    }
-
-    private EditText addInput(String hint, boolean password, boolean singleLine) {
+    private EditText addInput(LinearLayout parent, String hint, boolean password) {
         EditText input = new EditText(this);
-        input.setSingleLine(singleLine);
+        input.setSingleLine(true);
         input.setHint(hint);
         input.setInputType(password
                 ? InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD
-                : InputType.TYPE_CLASS_TEXT | (singleLine ? 0 : InputType.TYPE_TEXT_FLAG_MULTI_LINE));
-        if (!singleLine && !password) input.setMinLines(3);
-        root.addView(input, new LinearLayout.LayoutParams(-1, -2));
+                : InputType.TYPE_CLASS_TEXT);
+        parent.addView(input, new LinearLayout.LayoutParams(-1, -2));
         return input;
     }
 
-    private Button addButton(String label) {
+    private Button addButton(LinearLayout parent, String label) {
         Button button = new Button(this);
         button.setText(label);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-        params.topMargin = 8;
-        root.addView(button, params);
+        params.topMargin = 6;
+        parent.addView(button, params);
         return button;
-    }
-
-    private void addDivider() {
-        View divider = new View(this);
-        divider.setBackgroundColor(0xFFDDDDDD);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, 1);
-        params.topMargin = 12;
-        params.bottomMargin = 12;
-        root.addView(divider, params);
     }
 }
