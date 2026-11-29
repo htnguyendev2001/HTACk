@@ -2,7 +2,7 @@
 
 ## 1. Project identity and approved architecture
 
-- Product: **HTVA Ck**, Android exam, submission and teacher grading application.
+- Product: **HTVA Ck**, Android teacher application for viewing student submissions and grading essay answers.
 - Android applicationId: `com.htanh.appck`.
 - HTAVk is a separate app (`com.htanh.appvk`); never mix the two repositories or application IDs.
 - Updated PO-approved topology (2026-11-29): HTVA Vk and HTVA Ck connect directly to Cloud Firestore in the same Firebase project `nike-fbbd4`.
