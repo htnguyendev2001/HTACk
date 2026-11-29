@@ -22,7 +22,7 @@ There is no separate backend project and no Cloud Functions. Both Android applic
 - Anonymous UID may change after clearing app data or reinstalling. Legacy records must not be assigned to a new UID using device ID alone.
 
 ### Teacher app (HTVA Ck)
-- Firebase Authentication Email/Password.
+- Firebase Authentication Email/Password (`firebase-auth:22.3.1` to retain minSdk 21 compatibility).
 - No public teacher registration.
 - After sign-in, the app loads `HTVAData/_SYSTEM/TEACHERS/{uid}` and requires `role=TEACHER` and `status=ACTIVE`.
 - Password reset uses Firebase Auth email flow.
