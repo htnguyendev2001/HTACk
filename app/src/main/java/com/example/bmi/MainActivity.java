@@ -188,8 +188,11 @@ public class MainActivity extends AppCompatActivity {
                     for (DocumentSnapshot answer : answers.getDocuments()) {
                         String questionId = answer.getString("question_id");
                         String type = answer.getString("question_type");
+                        String prompt = answer.getString("question_content");
                         String text = "ESSAY".equals(type) ? answer.getString("essay_text") : answer.getString("selected_option_id");
-                        addText(card, "Câu " + questionId + " • " + type + ": " + (text == null ? "" : text), 14, false);
+                        addText(card, "Câu " + questionId + " • " + type
+                                + (prompt == null || prompt.isEmpty() ? "" : "\n" + prompt)
+                                + "\nTrả lời: " + (text == null ? "" : text), 14, false);
                     }
                 })
                 .addOnFailureListener(error -> answerStatus.setText("Không tải được câu trả lời."));
@@ -208,6 +211,8 @@ public class MainActivity extends AppCompatActivity {
 
     private void renderEssayGrading(LinearLayout card, DocumentSnapshot essay) {
         addText(card, "Bài tự luận • " + essay.getString("question_id"), 15, true);
+        String prompt = essay.getString("question_content");
+        if (prompt != null && !prompt.isEmpty()) addText(card, prompt, 14, false);
         addText(card, essay.getString("answer_text") == null ? "" : essay.getString("answer_text"), 14, false);
         String state = essay.getString("status");
         if ("GRADED".equals(state)) {
