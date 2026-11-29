@@ -173,7 +173,8 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void renderAttempt(QueryDocumentSnapshot attempt) {
-        String deviceId = attempt.getReference().getParent().getParent().getId();
+        String studentUid = attempt.getReference().getParent().getParent().getId();
+        String deviceId = attempt.getString("device_id");
         String attemptId = attempt.getId();
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -184,7 +185,8 @@ public class MainActivity extends AppCompatActivity {
         root.addView(card, cardParams);
 
         addText(card, attempt.getString("exam_name") == null ? attempt.getString("exam_id") : attempt.getString("exam_name"), 18, true);
-        addText(card, "Thiết bị: " + deviceId, 12, false);
+        addText(card, "UID học sinh: " + studentUid, 12, false);
+        addText(card, "Thiết bị: " + (deviceId == null ? "—" : deviceId), 12, false);
         addText(card, "Mã lượt: " + attemptId, 12, false);
         addText(card, "Trạng thái: " + attempt.getString("grading_status"), 13, false);
         addText(card, "Điểm trắc nghiệm: " + safeNumber(attempt.get("earned_automatic_score"))
@@ -206,7 +208,7 @@ public class MainActivity extends AppCompatActivity {
                 })
                 .addOnFailureListener(error -> answerStatus.setText("Không tải được câu trả lời."));
 
-        firestore.collection("HTVAData").document(deviceId)
+        firestore.collection("HTVAData").document(studentUid)
                 .collection("ESSAY_SUBMISSIONS")
                 .whereEqualTo("attempt_id", attemptId)
                 .get()
