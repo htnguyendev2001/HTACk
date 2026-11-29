@@ -6,10 +6,24 @@ on:
       - master
       - main
       - "feat/**"
+    paths:
+      - "app/**"
+      - "build.gradle"
+      - "settings.gradle"
+      - "gradle/**"
+      - "gradle.properties"
+      - "backend/apps-script/Code.gs"
   pull_request:
     branches:
       - master
       - main
+    paths:
+      - "app/**"
+      - "build.gradle"
+      - "settings.gradle"
+      - "gradle/**"
+      - "gradle.properties"
+      - "backend/apps-script/Code.gs"
 
 jobs:
   android:
