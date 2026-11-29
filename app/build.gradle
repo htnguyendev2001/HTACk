@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace 'com.example.bmi'
-    compileSdk 32
+    compileSdk 34
     defaultConfig {
         applicationId "com.htanh.appck"
         minSdk 21
