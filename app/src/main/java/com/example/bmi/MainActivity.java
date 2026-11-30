@@ -10,6 +10,9 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
 
 import com.google.android.gms.tasks.Task;
 import com.google.firebase.auth.FirebaseAuth;
@@ -30,6 +33,9 @@ public class MainActivity extends AppCompatActivity {
     private FirebaseAuth auth;
     private FirebaseFirestore firestore;
     private boolean inboxLoading = false;
+    private String inboxFilter = "ALL";
+    private String inboxSearch = "";
+    private java.util.List<QueryDocumentSnapshot> inboxItems = new java.util.ArrayList<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -145,26 +151,61 @@ public class MainActivity extends AppCompatActivity {
         if (inboxLoading) return;
         inboxLoading = true;
         root.removeAllViews();
-        addText(root, "Bài nộp của học sinh", 24, true);
-        addText(root, "Danh sách các lượt làm bài đã nộp trên toàn hệ thống.", 14, false);
-        Button refresh = addButton(root, "Làm mới");
+        root.setPadding(dp(18), dp(18), dp(18), dp(28));
+
+        LinearLayout hero = panel(0xFFF28A3A, 20);
+        addText(hero, "HTVA Ck", 14, true).setTextColor(Color.WHITE);
+        TextView title = addText(hero, "Hộp thư bài nộp", 25, true);
+        title.setTextColor(Color.WHITE);
+        TextView subtitle = addText(hero, "Theo dõi và chấm bài làm của học sinh", 14, false);
+        subtitle.setTextColor(0xFFFFF4EA);
+        root.addView(hero, fullWidth());
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        Button refresh = addButton(actions, "Làm mới");
         refresh.setOnClickListener(v -> loadInbox());
-        Button signOut = addButton(root, "Đăng xuất");
+        Button signOut = addButton(actions, "Đăng xuất");
         signOut.setOnClickListener(v -> {
             auth.signOut();
             showLogin("");
         });
-        TextView status = addText(root, "Đang tải bài nộp...", 14, false);
+        root.addView(actions, fullWidth());
+
+        TextView summary = addText(root, "Đang tải dữ liệu...", 14, false);
+        summary.setTextColor(0xFF896D68);
+
+        LinearLayout filters = new LinearLayout(this);
+        filters.setOrientation(LinearLayout.HORIZONTAL);
+        filters.setGravity(Gravity.CENTER_VERTICAL);
+        addFilterButton(filters, "Tất cả", "ALL");
+        addFilterButton(filters, "Chờ chấm", "PENDING");
+        addFilterButton(filters, "Đã chấm", "GRADED");
+        root.addView(filters, fullWidth());
+
+        EditText search = addInput(root, "Tìm theo tên đề hoặc mã lượt làm", false);
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int st, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int st, int before, int count) {
+                inboxSearch = s.toString().trim().toLowerCase(java.util.Locale.ROOT);
+                renderInboxList(summary);
+            }
+            @Override public void afterTextChanged(android.text.Editable e) { }
+        });
+
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        root.addView(list, fullWidth());
 
         firestore.collectionGroup("LEARNING_ATTEMPTS")
                 .whereEqualTo("status", "SUBMITTED")
                 .get()
                 .addOnSuccessListener(snapshot -> {
                     inboxLoading = false;
-                    status.setText(snapshot.isEmpty() ? "Chưa có bài nộp nào." : "Đã tải " + snapshot.size() + " lượt làm bài.");
-                    for (QueryDocumentSnapshot attempt : snapshot) {
-                        renderAttempt(attempt);
-                    }
+                    inboxItems.clear();
+                    inboxItems.addAll(snapshot.getDocuments());
+                    summary.setText("Tổng " + inboxItems.size() + " lượt nộp bài");
+                    renderInboxList(summary);
                 })
                 .addOnFailureListener(error -> {
                     inboxLoading = false;
@@ -172,9 +213,81 @@ public class MainActivity extends AppCompatActivity {
                             ? ((com.google.firebase.firestore.FirebaseFirestoreException) error).getCode().name()
                             : error.getClass().getSimpleName();
                     android.util.Log.e("HTVACkInbox", "Teacher inbox query failed: " + code, error);
-                    String detail = error.getMessage() == null ? "" : error.getMessage();
-                    status.setText("Không tải được bài nộp (" + code + "). " + detail);
+                    summary.setText("Không tải được bài nộp (" + code + "). " +
+                            (error.getMessage() == null ? "" : error.getMessage()));
                 });
+
+        // Keep the list container after the search controls while asynchronous data loads.
+        inboxListContainer = list;
+        inboxSummaryView = summary;
+    }
+
+    private LinearLayout inboxListContainer;
+    private TextView inboxSummaryView;
+
+    private void addFilterButton(LinearLayout parent, String label, String value) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setTextSize(12);
+        button.setAllCaps(false);
+        button.setMinWidth(0);
+        button.setPadding(dp(8), dp(2), dp(8), dp(2));
+        button.setOnClickListener(v -> {
+            inboxFilter = value;
+            renderInboxList(inboxSummaryView);
+        });
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        params.setMargins(0, dp(4), dp(5), dp(8));
+        parent.addView(button, params);
+    }
+
+    private void renderInboxList(TextView summary) {
+        if (inboxListContainer == null) return;
+        inboxListContainer.removeAllViews();
+        int shown = 0;
+        for (QueryDocumentSnapshot item : inboxItems) {
+            String grading = item.getString("grading_status");
+            boolean graded = "GRADED".equalsIgnoreCase(grading)
+                    || "COMPLETED".equalsIgnoreCase(grading);
+            if ("PENDING".equals(inboxFilter) && graded) continue;
+            if ("GRADED".equals(inboxFilter) && !graded) continue;
+            String exam = item.getString("exam_name");
+            if (exam == null) exam = item.getString("exam_id");
+            String query = ((exam == null ? "" : exam) + " " + item.getId())
+                    .toLowerCase(java.util.Locale.ROOT);
+            if (!inboxSearch.isEmpty() && !query.contains(inboxSearch)) continue;
+            renderAttempt(item);
+            shown++;
+        }
+        if (shown == 0) {
+            LinearLayout empty = panel(0xFFFFFFFF, 16);
+            addText(empty, "Không có bài làm phù hợp", 17, true);
+            addText(empty, "Thử đổi bộ lọc hoặc từ khóa tìm kiếm.", 13, false);
+            inboxListContainer.addView(empty, fullWidth());
+        }
+        if (summary != null) summary.setText("Hiển thị " + shown + " / " + inboxItems.size() + " lượt nộp");
+    }
+
+    private LinearLayout panel(int color, int radiusDp) {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(16), dp(14), dp(16), dp(14));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(color);
+        bg.setCornerRadius(dp(radiusDp));
+        bg.setStroke(dp(1), color == 0xFFF28A3A ? 0xFFF28A3A : 0xFFF2C4A8);
+        panel.setBackground(bg);
+        return panel;
+    }
+
+    private LinearLayout.LayoutParams fullWidth() {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.bottomMargin = dp(10);
+        return p;
+    }
+
+    private int dp(float value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
     }
 
     private void renderAttempt(QueryDocumentSnapshot attempt) {
@@ -193,8 +306,12 @@ public class MainActivity extends AppCompatActivity {
         addText(card, attempt.getString("exam_name") == null ? attempt.getString("exam_id") : attempt.getString("exam_name"), 18, true);
         addText(card, "UID học sinh: " + (ownerUid == null ? "Chưa xác định (dữ liệu cũ)" : ownerUid), 12, false);
         addText(card, "Thiết bị: " + (deviceId == null ? "—" : deviceId), 12, false);
-        addText(card, "Mã lượt: " + attemptId, 12, false);
-        addText(card, "Trạng thái: " + attempt.getString("grading_status"), 13, false);
+        addText(card, "Mã lượt: " + attemptId, 11, false);
+        String gradingState = attempt.getString("grading_status");
+        boolean isGraded = "GRADED".equalsIgnoreCase(gradingState)
+                || "COMPLETED".equalsIgnoreCase(gradingState);
+        TextView stateView = addText(card, isGraded ? "✓ ĐÃ CHẤM" : "● ĐANG CHỜ CHẤM", 12, true);
+        stateView.setTextColor(isGraded ? 0xFF287A45 : 0xFFB66A16);
         addText(card, "Điểm trắc nghiệm: " + safeNumber(attempt.get("earned_automatic_score"))
                 + " / " + safeNumber(attempt.get("maximum_score")), 14, true);
 
