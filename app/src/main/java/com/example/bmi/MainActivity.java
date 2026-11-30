@@ -35,7 +35,7 @@ public class MainActivity extends AppCompatActivity {
     private boolean inboxLoading = false;
     private String inboxFilter = "ALL";
     private String inboxSearch = "";
-    private java.util.List<QueryDocumentSnapshot> inboxItems = new java.util.ArrayList<>();
+    private java.util.List<DocumentSnapshot> inboxItems = new java.util.ArrayList<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -245,7 +245,7 @@ public class MainActivity extends AppCompatActivity {
         if (inboxListContainer == null) return;
         inboxListContainer.removeAllViews();
         int shown = 0;
-        for (QueryDocumentSnapshot item : inboxItems) {
+        for (DocumentSnapshot item : inboxItems) {
             String grading = item.getString("grading_status");
             boolean graded = "GRADED".equalsIgnoreCase(grading)
                     || "COMPLETED".equalsIgnoreCase(grading);
@@ -290,7 +290,7 @@ public class MainActivity extends AppCompatActivity {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
     }
 
-    private void renderAttempt(QueryDocumentSnapshot attempt) {
+    private void renderAttempt(DocumentSnapshot attempt) {
         String studentUid = attempt.getReference().getParent().getParent().getId();
         String ownerUid = attempt.getString("owner_uid");
         String deviceId = attempt.getString("device_id");
