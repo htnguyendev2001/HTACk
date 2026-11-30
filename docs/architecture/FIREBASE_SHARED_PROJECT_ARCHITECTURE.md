@@ -1,6 +1,6 @@
 # HTVA Ck — Shared Firebase Project Architecture
 
-Status: PO-approved design; implementation in progress on `feature/teacher-auth-firestore`.
+Status: PO-approved shared Firebase design; UID-scoped student data integration in progress.
 
 ## Approved topology
 
@@ -31,11 +31,11 @@ There is no separate backend project and no Cloud Functions. Both Android applic
 
 ## Firestore data
 
-The current student path layout is preserved to avoid a destructive migration:
+New student records are stored under the authenticated anonymous UID. Device ID is retained as metadata only. Previously created Device ID-keyed documents remain untouched; records with a trusted matching `owner_uid` remain discoverable by the student's owner-filtered history query, while records without `owner_uid` remain teacher-readable only.
 
 ```
 HTVAData/
-  {deviceId}/
+  {anonymousUid}/
     LEARNING_ATTEMPTS/{attemptId}
       owner_uid
       device_id
@@ -63,7 +63,7 @@ All new student records carry the authenticated `owner_uid`. Firestore Rules com
 
 ## Teacher inbox and grading
 
-App Ck queries submitted `LEARNING_ATTEMPTS` with a collection-group query. For each attempt it reads `ANSWERS` and the matching `ESSAY_SUBMISSIONS`. Essay grading writes:
+App Ck queries submitted `LEARNING_ATTEMPTS` with a collection-group query. The parent document ID is the student UID for new records; the `device_id` field remains available for operational display. For each attempt it reads `ANSWERS` and the matching `ESSAY_SUBMISSIONS`. Essay grading writes:
 - `awarded_score`
 - `status = GRADED`
 - `graded_by` (current Firebase UID)
