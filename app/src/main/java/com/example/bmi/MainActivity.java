@@ -295,13 +295,8 @@ public class MainActivity extends AppCompatActivity {
         String ownerUid = attempt.getString("owner_uid");
         String deviceId = attempt.getString("device_id");
         String attemptId = attempt.getId();
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(12, 12, 12, 12);
-        card.setBackgroundColor(0xFFF1F5F9);
-        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(-1, -2);
-        cardParams.topMargin = 12;
-        root.addView(card, cardParams);
+        LinearLayout card = panel(0xFFFFFFFF, 16);
+        inboxListContainer.addView(card, fullWidth());
 
         addText(card, attempt.getString("exam_name") == null ? attempt.getString("exam_id") : attempt.getString("exam_name"), 18, true);
         addText(card, "UID học sinh: " + (ownerUid == null ? "Chưa xác định (dữ liệu cũ)" : ownerUid), 12, false);
@@ -420,12 +415,62 @@ public class MainActivity extends AppCompatActivity {
         batch.set(historyRef, history);
         batch.commit()
                 .addOnSuccessListener(unused -> {
-                    result.setText("Đã lưu kết quả chấm.");
-                    loadInbox();
+                    result.setText("Đã lưu kết quả chấm. Đang cập nhật tổng điểm...");
+                    refreshAttemptGradeSummary(essay, score, feedbackInput.getText().toString().trim());
                 })
                 .addOnFailureListener(error -> {
                     gradeButton.setEnabled(true);
                     result.setText("Không lưu được điểm. Kiểm tra quyền giáo viên và thử lại.");
+                });
+    }
+
+    private void refreshAttemptGradeSummary(DocumentSnapshot gradedEssay, double newlyAwarded,
+                                             String feedbackText) {
+        String attemptId = gradedEssay.getString("attempt_id");
+        String studentUid = gradedEssay.getString("owner_uid");
+        if (attemptId == null || studentUid == null) {
+            loadInbox();
+            return;
+        }
+        DocumentReference attemptRef = firestore.collection("HTVAData").document(studentUid)
+                .collection("LEARNING_ATTEMPTS").document(attemptId);
+        firestore.collection("HTVAData").document(studentUid).collection("ESSAY_SUBMISSIONS")
+                .whereEqualTo("attempt_id", attemptId)
+                .get()
+                .addOnSuccessListener(snapshot -> {
+                    double essayScore = 0d;
+                    boolean hasPending = false;
+                    for (DocumentSnapshot item : snapshot.getDocuments()) {
+                        Object awarded = item.get("awarded_score");
+                        if (awarded instanceof Number) essayScore += ((Number) awarded).doubleValue();
+                        if ("PENDING_REVIEW".equals(item.getString("status"))) hasPending = true;
+                    }
+                    double automatic = 0d;
+                    Object autoValue = null;
+                    // Use the authoritative automatic score stored on the attempt.
+                    Map<String, Object> aggregate = new HashMap<>();
+                    aggregate.put("earned_final_score", essayScore);
+                    aggregate.put("grading_status", hasPending ? "PARTIALLY_GRADED" : "GRADED");
+                    aggregate.put("updated_at", FieldValue.serverTimestamp());
+                    if (!hasPending) aggregate.put("graded_at", FieldValue.serverTimestamp());
+                    attemptRef.get().addOnSuccessListener(attempt -> {
+                        Object auto = attempt.get("earned_automatic_score");
+                        double autoScore = auto instanceof Number ? ((Number) auto).doubleValue() : 0d;
+                        aggregate.put("earned_final_score", autoScore + essayScore);
+                        attemptRef.update(aggregate)
+                                .addOnSuccessListener(unused -> loadInbox())
+                                .addOnFailureListener(error -> {
+                                    android.util.Log.e("HTVACkGrading", "Could not update attempt total", error);
+                                    loadInbox();
+                                });
+                    }).addOnFailureListener(error -> {
+                        android.util.Log.e("HTVACkGrading", "Could not load attempt after essay grading", error);
+                        loadInbox();
+                    });
+                })
+                .addOnFailureListener(error -> {
+                    android.util.Log.e("HTVACkGrading", "Could not aggregate essay grades", error);
+                    loadInbox();
                 });
     }
 
