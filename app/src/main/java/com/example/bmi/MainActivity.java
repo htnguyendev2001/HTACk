@@ -445,18 +445,17 @@ public class MainActivity extends AppCompatActivity {
                         if (awarded instanceof Number) essayScore += ((Number) awarded).doubleValue();
                         if ("PENDING_REVIEW".equals(item.getString("status"))) hasPending = true;
                     }
-                    double automatic = 0d;
-                    Object autoValue = null;
+                    final double finalEssayScore = essayScore;
                     // Use the authoritative automatic score stored on the attempt.
                     Map<String, Object> aggregate = new HashMap<>();
-                    aggregate.put("earned_final_score", essayScore);
+                    aggregate.put("earned_final_score", finalEssayScore);
                     aggregate.put("grading_status", hasPending ? "PARTIALLY_GRADED" : "GRADED");
                     aggregate.put("updated_at", FieldValue.serverTimestamp());
                     if (!hasPending) aggregate.put("graded_at", FieldValue.serverTimestamp());
                     attemptRef.get().addOnSuccessListener(attempt -> {
                         Object auto = attempt.get("earned_automatic_score");
                         double autoScore = auto instanceof Number ? ((Number) auto).doubleValue() : 0d;
-                        aggregate.put("earned_final_score", autoScore + essayScore);
+                        aggregate.put("earned_final_score", autoScore + finalEssayScore);
                         attemptRef.update(aggregate)
                                 .addOnSuccessListener(unused -> loadInbox())
                                 .addOnFailureListener(error -> {
