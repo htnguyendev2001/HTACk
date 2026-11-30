@@ -168,7 +168,7 @@ public class MainActivity extends AppCompatActivity {
                 })
                 .addOnFailureListener(error -> {
                     inboxLoading = false;
-                    status.setText("Không tải được bài nộp. Kiểm tra quyền Firestore và chỉ mục truy vấn.");
+                    String code = error instanceof com.google.firebase.firestore.FirebaseFirestoreException\n                            ? ((com.google.firebase.firestore.FirebaseFirestoreException) error).getCode().name()\n                            : error.getClass().getSimpleName();\n                    android.util.Log.e("HTVACkInbox", "Teacher inbox query failed: " + code, error);\n                    String detail = error.getMessage() == null ? "" : error.getMessage();\n                    status.setText("Không tải được bài nộp (" + code + "). " + detail);
                 });
     }
 
