@@ -15,6 +15,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 
 import com.google.android.gms.tasks.Task;
+import com.google.android.gms.tasks.Tasks;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.firestore.DocumentReference;
@@ -25,6 +26,8 @@ import com.google.firebase.firestore.QueryDocumentSnapshot;
 import com.google.firebase.firestore.QuerySnapshot;
 import com.google.firebase.firestore.WriteBatch;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -292,15 +295,15 @@ public class MainActivity extends AppCompatActivity {
 
     private void renderAttempt(DocumentSnapshot attempt) {
         String studentUid = attempt.getReference().getParent().getParent().getId();
-        String ownerUid = attempt.getString("owner_uid");
-        String deviceId = attempt.getString("device_id");
         String attemptId = attempt.getId();
         LinearLayout card = panel(0xFFFFFFFF, 16);
         inboxListContainer.addView(card, fullWidth());
 
-        addText(card, attempt.getString("exam_name") == null ? attempt.getString("exam_id") : attempt.getString("exam_name"), 18, true);
-        addText(card, "UID học sinh: " + (ownerUid == null ? "Chưa xác định (dữ liệu cũ)" : ownerUid), 12, false);
-        addText(card, "Thiết bị: " + (deviceId == null ? "—" : deviceId), 12, false);
+        String examName = attempt.getString("exam_name");
+        if (examName == null || examName.isEmpty()) examName = attempt.getString("exam_id");
+        addText(card, examName == null ? "Bài nộp" : examName, 18, true);
+        addText(card, "UID học sinh: " + (attempt.getString("owner_uid") == null
+                ? "Chưa xác định (dữ liệu cũ)" : attempt.getString("owner_uid")), 12, false);
         addText(card, "Mã lượt: " + attemptId, 11, false);
         String gradingState = attempt.getString("grading_status");
         boolean isGraded = "GRADED".equalsIgnoreCase(gradingState)
@@ -310,7 +313,23 @@ public class MainActivity extends AppCompatActivity {
         addText(card, "Điểm trắc nghiệm: " + safeNumber(attempt.get("earned_automatic_score"))
                 + " / " + safeNumber(attempt.get("maximum_score")), 14, true);
 
-        TextView answerStatus = addText(card, "Đang tải câu trả lời...", 13, false);
+        LinearLayout details = new LinearLayout(this);
+        details.setOrientation(LinearLayout.VERTICAL);
+        details.setPadding(0, dp(8), 0, 0);
+        details.setVisibility(View.GONE);
+        Button expand = addButton(card, "Mở chi tiết bài nộp");
+        expand.setOnClickListener(v -> {
+            boolean opening = details.getVisibility() != View.VISIBLE;
+            details.setVisibility(opening ? View.VISIBLE : View.GONE);
+            expand.setText(opening ? "Thu gọn bài nộp" : "Mở chi tiết bài nộp");
+        });
+        card.addView(details, new LinearLayout.LayoutParams(-1, -2));
+
+        Button delete = addButton(card, "Xóa bài nộp");
+        delete.setTextColor(0xFFB3261E);
+        delete.setOnClickListener(v -> confirmDeleteAttempt(attempt));
+
+        TextView answerStatus = addText(details, "Đang tải câu trả lời...", 13, false);
         attempt.getReference().collection("ANSWERS").get()
                 .addOnSuccessListener(answers -> {
                     answerStatus.setText(answers.isEmpty() ? "Không tìm thấy câu trả lời." : "Câu trả lời (" + answers.size() + ")");
@@ -319,9 +338,9 @@ public class MainActivity extends AppCompatActivity {
                         String type = answer.getString("question_type");
                         String prompt = answer.getString("question_content");
                         String text = "ESSAY".equals(type) ? answer.getString("essay_text") : answer.getString("selected_option_id");
-                        addText(card, "Câu " + questionId + " • " + type
-                                + (prompt == null || prompt.isEmpty() ? "" : "\nNội dung câu hỏi (bản gửi kèm): " + prompt)
-                                + "\nTrả lời: " + (text == null ? "" : text), 14, false);
+                        addText(details, "Câu " + questionId + " • " + type
+                                + (prompt == null || prompt.isEmpty() ? "" : "\\nNội dung câu hỏi: " + prompt)
+                                + "\\nTrả lời: " + (text == null ? "" : text), 14, false);
                     }
                 })
                 .addOnFailureListener(error -> answerStatus.setText("Không tải được câu trả lời."));
@@ -332,10 +351,75 @@ public class MainActivity extends AppCompatActivity {
                 .get()
                 .addOnSuccessListener(essays -> {
                     for (DocumentSnapshot essay : essays.getDocuments()) {
-                        renderEssayGrading(card, essay);
+                        renderEssayGrading(details, essay);
                     }
                 })
-                .addOnFailureListener(error -> addText(card, "Không tải được phần tự luận.", 13, false));
+                .addOnFailureListener(error -> addText(details, "Không tải được phần tự luận.", 13, false));
+    }
+
+    private void confirmDeleteAttempt(DocumentSnapshot attempt) {
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Xóa bài nộp?")
+                .setMessage("Bài làm, câu trả lời, bài tự luận và lịch sử chấm của lượt này sẽ bị xóa vĩnh viễn. Không thể hoàn tác.")
+                .setNegativeButton("Hủy", (dialog, which) -> dialog.dismiss())
+                .setPositiveButton("Xóa bài", (dialog, which) -> deleteAttemptData(attempt))
+                .show();
+    }
+
+    private void deleteAttemptData(DocumentSnapshot attempt) {
+        String studentUid = attempt.getReference().getParent().getParent().getId();
+        String attemptId = attempt.getId();
+        DocumentReference attemptRef = attempt.getReference();
+        Toast.makeText(this, "Đang xóa bài nộp...", Toast.LENGTH_SHORT).show();
+
+        attemptRef.collection("ANSWERS").get()
+                .addOnSuccessListener(answers ->
+                    firestore.collection("HTVAData").document(studentUid)
+                            .collection("ESSAY_SUBMISSIONS")
+                            .whereEqualTo("attempt_id", attemptId)
+                            .get()
+                            .addOnSuccessListener(essays -> {
+                                List<Task<QuerySnapshot>> historyTasks = new ArrayList<>();
+                                for (DocumentSnapshot essay : essays.getDocuments()) {
+                                    historyTasks.add(essay.getReference().collection("GRADING_HISTORY").get());
+                                }
+                                Tasks.whenAllSuccess(historyTasks).addOnSuccessListener(historyResults -> {
+                                    int writeCount = answers.size() + essays.size() + 1;
+                                    for (Object result : historyResults) {
+                                        if (result instanceof QuerySnapshot) writeCount += ((QuerySnapshot) result).size();
+                                    }
+                                    if (writeCount > 450) {
+                                        Toast.makeText(this, "Bài có quá nhiều dữ liệu liên quan để xóa an toàn trong một lần. Hãy liên hệ quản trị viên.", Toast.LENGTH_LONG).show();
+                                        return;
+                                    }
+                                    WriteBatch batch = firestore.batch();
+                                    for (DocumentSnapshot answer : answers.getDocuments()) batch.delete(answer.getReference());
+                                    for (DocumentSnapshot essay : essays.getDocuments()) batch.delete(essay.getReference());
+                                    for (Object result : historyResults) {
+                                        if (result instanceof QuerySnapshot) {
+                                            for (DocumentSnapshot history : ((QuerySnapshot) result).getDocuments()) {
+                                                batch.delete(history.getReference());
+                                            }
+                                        }
+                                    }
+                                    batch.delete(attemptRef);
+                                    batch.commit()
+                                            .addOnSuccessListener(unused -> {
+                                                Toast.makeText(this, "Đã xóa bài nộp và dữ liệu liên quan.", Toast.LENGTH_LONG).show();
+                                                loadInbox();
+                                            })
+                                            .addOnFailureListener(error -> {
+                                                android.util.Log.e("HTVACkDelete", "Delete submission failed", error);
+                                                Toast.makeText(this, "Không thể xóa. Kiểm tra quyền giáo viên và Firestore Rules.", Toast.LENGTH_LONG).show();
+                                            });
+                                }).addOnFailureListener(error ->
+                                        Toast.makeText(this, "Không tải được lịch sử chấm; đã hủy thao tác xóa.", Toast.LENGTH_LONG).show());
+                            })
+                            .addOnFailureListener(error ->
+                                    Toast.makeText(this, "Không tải được bài tự luận; đã hủy thao tác xóa.", Toast.LENGTH_LONG).show())
+                )
+                .addOnFailureListener(error ->
+                        Toast.makeText(this, "Không tải được câu trả lời; đã hủy thao tác xóa.", Toast.LENGTH_LONG).show());
     }
 
     private void renderEssayGrading(LinearLayout card, DocumentSnapshot essay) {
