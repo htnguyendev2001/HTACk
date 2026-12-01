@@ -175,6 +175,17 @@ public class MainActivity extends AppCompatActivity {
         TextView summary = addText(root, "Đang tải dữ liệu...", 14, false);
         summary.setTextColor(0xFF896D68);
 
+        LinearLayout studyPanel = panel(0xFFFFF8F1, 16);
+        addText(studyPanel, "Chuỗi ngày & thời gian học", 18, true);
+        addText(studyPanel, "Theo dõi tổng thời gian học thực tế và số ngày đạt mục tiêu 180 phút của từng học sinh.", 13, false);
+        Button refreshStudy = addButton(studyPanel, "Làm mới thống kê học tập");
+        LinearLayout studyList = new LinearLayout(this);
+        studyList.setOrientation(LinearLayout.VERTICAL);
+        studyPanel.addView(studyList, fullWidth());
+        refreshStudy.setOnClickListener(v -> loadStudyStats(studyList));
+        root.addView(studyPanel, fullWidth());
+        loadStudyStats(studyList);
+
         LinearLayout filters = new LinearLayout(this);
         filters.setOrientation(LinearLayout.HORIZONTAL);
         filters.setGravity(Gravity.CENTER_VERTICAL);
@@ -288,6 +299,144 @@ public class MainActivity extends AppCompatActivity {
 
     private int dp(float value) {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+
+    private static class StudyStudentStats {
+        final String studentUid;
+        final java.util.Map<String, Long> secondsByDay = new java.util.HashMap<>();
+        StudyStudentStats(String studentUid) { this.studentUid = studentUid; }
+    }
+
+    private void loadStudyStats(LinearLayout container) {
+        container.removeAllViews();
+        addText(container, "Đang tải dữ liệu học tập...", 13, false);
+        firestore.collectionGroup("STUDY_DAYS").get()
+                .addOnSuccessListener(snapshot -> {
+                    container.removeAllViews();
+                    java.util.Map<String, StudyStudentStats> students = new java.util.HashMap<>();
+                    for (DocumentSnapshot day : snapshot.getDocuments()) {
+                        DocumentReference parent = day.getReference().getParent().getParent();
+                        if (parent == null) continue;
+                        String uid = parent.getId();
+                        String date = day.getString("date");
+                        Object rawSeconds = day.get("active_seconds");
+                        if (date == null || !(rawSeconds instanceof Number)) continue;
+                        long seconds = Math.max(0L, ((Number) rawSeconds).longValue());
+                        StudyStudentStats stats = students.get(uid);
+                        if (stats == null) {
+                            stats = new StudyStudentStats(uid);
+                            students.put(uid, stats);
+                        }
+                        stats.secondsByDay.put(date, seconds);
+                    }
+
+                    if (students.isEmpty()) {
+                        addText(container, "Chưa có dữ liệu giờ học của học sinh.", 13, false);
+                        return;
+                    }
+                    java.util.List<StudyStudentStats> ordered = new java.util.ArrayList<>(students.values());
+                    ordered.sort((a, b) -> a.studentUid.compareToIgnoreCase(b.studentUid));
+                    addText(container, "Có dữ liệu của " + ordered.size() + " học sinh", 13, true);
+                    for (StudyStudentStats stats : ordered) renderStudyStudent(container, stats);
+                })
+                .addOnFailureListener(error -> {
+                    container.removeAllViews();
+                    String code = error instanceof com.google.firebase.firestore.FirebaseFirestoreException
+                            ? ((com.google.firebase.firestore.FirebaseFirestoreException) error).getCode().name()
+                            : error.getClass().getSimpleName();
+                    addText(container, "Không tải được thống kê học tập (" + code + "). Kiểm tra Firestore Rules của STUDY_DAYS.", 13, false);
+                    android.util.Log.e("HTVACkStudyStats", "Study stats query failed: " + code, error);
+                });
+    }
+
+    private void renderStudyStudent(LinearLayout parent, StudyStudentStats stats) {
+        java.util.Set<String> completed = new java.util.TreeSet<>();
+        long totalSeconds = 0L;
+        for (java.util.Map.Entry<String, Long> entry : stats.secondsByDay.entrySet()) {
+            totalSeconds += entry.getValue();
+            if (entry.getValue() >= 10800L) completed.add(entry.getKey());
+        }
+        String today = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                .format(new java.util.Date());
+        int currentStreak = calculateCurrentStreak(today, completed);
+        int longestStreak = calculateLongestStreak(completed);
+
+        LinearLayout card = panel(0xFFFFFFFF, 12);
+        parent.addView(card, fullWidth());
+        addText(card, "Học sinh: " + stats.studentUid, 14, true);
+        addText(card, "🔥 Chuỗi hiện tại: " + currentStreak + " ngày • Kỷ lục: " + longestStreak + " ngày", 14, true);
+        addText(card, "Tổng thời gian: " + formatStudyDuration(totalSeconds)
+                + " • Ngày đạt mục tiêu: " + completed.size(), 13, false);
+        long todaySeconds = stats.secondsByDay.containsKey(today) ? stats.secondsByDay.get(today) : 0L;
+        addText(card, "Hôm nay: " + (todaySeconds / 60L) + "/180 phút", 13, false);
+
+        Button details = addButton(card, "Xem lịch sử từng ngày");
+        LinearLayout history = new LinearLayout(this);
+        history.setOrientation(LinearLayout.VERTICAL);
+        history.setVisibility(View.GONE);
+        card.addView(history, fullWidth());
+        details.setOnClickListener(v -> {
+            boolean show = history.getVisibility() != View.VISIBLE;
+            history.setVisibility(show ? View.VISIBLE : View.GONE);
+            details.setText(show ? "Thu gọn lịch sử" : "Xem lịch sử từng ngày");
+            if (show && history.getChildCount() == 0) {
+                java.util.List<String> dates = new java.util.ArrayList<>(stats.secondsByDay.keySet());
+                dates.sort(java.util.Collections.reverseOrder());
+                for (String date : dates) {
+                    long seconds = stats.secondsByDay.get(date);
+                    addText(history, date + " • " + formatStudyDuration(seconds)
+                            + (seconds >= 10800L ? " • Đạt mục tiêu" : ""), 12, false);
+                }
+            }
+        });
+    }
+
+    private int calculateCurrentStreak(String today, java.util.Set<String> completed) {
+        java.util.Calendar cursor = java.util.Calendar.getInstance();
+        cursor.set(java.util.Calendar.HOUR_OF_DAY, 0);
+        cursor.set(java.util.Calendar.MINUTE, 0);
+        cursor.set(java.util.Calendar.SECOND, 0);
+        cursor.set(java.util.Calendar.MILLISECOND, 0);
+        if (!completed.contains(today)) cursor.add(java.util.Calendar.DAY_OF_YEAR, -1);
+        int count = 0;
+        java.text.SimpleDateFormat format = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US);
+        while (completed.contains(format.format(cursor.getTime()))) {
+            count++;
+            cursor.add(java.util.Calendar.DAY_OF_YEAR, -1);
+        }
+        return count;
+    }
+
+    private int calculateLongestStreak(java.util.Set<String> completed) {
+        java.util.List<String> dates = new java.util.ArrayList<>(completed);
+        java.util.Collections.sort(dates);
+        int longest = 0;
+        int current = 0;
+        java.util.Calendar previous = null;
+        java.text.SimpleDateFormat format = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US);
+        for (String date : dates) {
+            try {
+                java.util.Date parsed = format.parse(date);
+                if (parsed == null) continue;
+                java.util.Calendar day = java.util.Calendar.getInstance();
+                day.setTime(parsed);
+                if (previous != null) {
+                    java.util.Calendar expected = (java.util.Calendar) previous.clone();
+                    expected.add(java.util.Calendar.DAY_OF_YEAR, 1);
+                    current = format.format(expected.getTime()).equals(format.format(day.getTime())) ? current + 1 : 1;
+                } else current = 1;
+                previous = day;
+                longest = Math.max(longest, current);
+            } catch (java.text.ParseException ignored) { }
+        }
+        return longest;
+    }
+
+    private String formatStudyDuration(long seconds) {
+        long hours = seconds / 3600L;
+        long minutes = (seconds % 3600L) / 60L;
+        return hours + " giờ " + minutes + " phút";
     }
 
     private void renderAttempt(DocumentSnapshot attempt) {
