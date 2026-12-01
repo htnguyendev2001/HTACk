@@ -384,34 +384,40 @@ public class MainActivity extends AppCompatActivity {
                                     historyTasks.add(essay.getReference().collection("GRADING_HISTORY").get());
                                 }
                                 Tasks.whenAllSuccess(historyTasks).addOnSuccessListener(historyResults -> {
-                                    int writeCount = answers.size() + essays.size() + 1;
-                                    for (Object result : historyResults) {
-                                        if (result instanceof QuerySnapshot) writeCount += ((QuerySnapshot) result).size();
-                                    }
-                                    if (writeCount > 450) {
-                                        Toast.makeText(this, "Bài có quá nhiều dữ liệu liên quan để xóa an toàn trong một lần. Hãy liên hệ quản trị viên.", Toast.LENGTH_LONG).show();
-                                        return;
-                                    }
-                                    WriteBatch batch = firestore.batch();
-                                    for (DocumentSnapshot answer : answers.getDocuments()) batch.delete(answer.getReference());
-                                    for (DocumentSnapshot essay : essays.getDocuments()) batch.delete(essay.getReference());
-                                    for (Object result : historyResults) {
-                                        if (result instanceof QuerySnapshot) {
-                                            for (DocumentSnapshot history : ((QuerySnapshot) result).getDocuments()) {
-                                                batch.delete(history.getReference());
+                                    DocumentReference essayAttemptRef = firestore.collection("HTVAData").document(studentUid)
+                                            .collection("ESSAY_ATTEMPTS").document(attemptId);
+                                    essayAttemptRef.get().addOnSuccessListener(essayAttempt -> {
+                                        int writeCount = answers.size() + essays.size() + 1 + (essayAttempt.exists() ? 1 : 0);
+                                        for (Object result : historyResults) {
+                                            if (result instanceof QuerySnapshot) writeCount += ((QuerySnapshot) result).size();
+                                        }
+                                        if (writeCount > 450) {
+                                            Toast.makeText(this, "Bài có quá nhiều dữ liệu liên quan để xóa an toàn trong một lần. Hãy liên hệ quản trị viên.", Toast.LENGTH_LONG).show();
+                                            return;
+                                        }
+                                        WriteBatch batch = firestore.batch();
+                                        for (DocumentSnapshot answer : answers.getDocuments()) batch.delete(answer.getReference());
+                                        for (DocumentSnapshot essay : essays.getDocuments()) batch.delete(essay.getReference());
+                                        for (Object result : historyResults) {
+                                            if (result instanceof QuerySnapshot) {
+                                                for (DocumentSnapshot history : ((QuerySnapshot) result).getDocuments()) {
+                                                    batch.delete(history.getReference());
+                                                }
                                             }
                                         }
-                                    }
-                                    batch.delete(attemptRef);
-                                    batch.commit()
-                                            .addOnSuccessListener(unused -> {
-                                                Toast.makeText(this, "Đã xóa bài nộp và dữ liệu liên quan.", Toast.LENGTH_LONG).show();
-                                                loadInbox();
-                                            })
-                                            .addOnFailureListener(error -> {
-                                                android.util.Log.e("HTVACkDelete", "Delete submission failed", error);
-                                                Toast.makeText(this, "Không thể xóa. Kiểm tra quyền giáo viên và Firestore Rules.", Toast.LENGTH_LONG).show();
-                                            });
+                                        if (essayAttempt.exists()) batch.delete(essayAttemptRef);
+                                        batch.delete(attemptRef);
+                                        batch.commit()
+                                                .addOnSuccessListener(unused -> {
+                                                    Toast.makeText(this, "Đã xóa bài nộp và dữ liệu liên quan.", Toast.LENGTH_LONG).show();
+                                                    loadInbox();
+                                                })
+                                                .addOnFailureListener(error -> {
+                                                    android.util.Log.e("HTVACkDelete", "Delete submission failed", error);
+                                                    Toast.makeText(this, "Không thể xóa. Kiểm tra quyền giáo viên và Firestore Rules.", Toast.LENGTH_LONG).show();
+                                                });
+                                    }).addOnFailureListener(error ->
+                                            Toast.makeText(this, "Không kiểm tra được dữ liệu tự luận; đã hủy thao tác xóa.", Toast.LENGTH_LONG).show());
                                 }).addOnFailureListener(error ->
                                         Toast.makeText(this, "Không tải được lịch sử chấm; đã hủy thao tác xóa.", Toast.LENGTH_LONG).show());
                             })
